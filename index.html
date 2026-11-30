@@ -63,7 +63,7 @@ label{display:block}
 </style>
 </head>
 <body>
-<h1>دمج محافظ اللوحات <span class="mut" style="font-size:.7rem">v32</span></h1>
+<h1>دمج محافظ اللوحات <span class="mut" style="font-size:.7rem">v35</span></h1>
 
 <div class="card">
 <h2>١) الشيت الأساسي المجمع (xlsx)</h2>
@@ -864,12 +864,18 @@ function saveFile(bytes){
 }
 async function shareFile(bytes){
   const f=new File([bytes],"تشييك Rasd Zaki.xlsx",{type:XMIME});
-  if(navigator.canShare&&navigator.canShare({files:[f]})){
-    try{await navigator.share({files:[f],title:"Rasd Zaki"});return}
-    catch(e){if(e&&e.name==="AbortError")return}
+  // Android/Chrome file-share sheet: WhatsApp Messenger and WhatsApp Business
+  // appear as available targets when installed and supported by the device.
+  if(typeof navigator.share==="function"){
+    try{
+      await navigator.share({files:[f],title:"Rasd Zaki",text:"الملف المحدث من رصد ذكي"});
+      return;
+    }catch(e){
+      if(e&&e.name==="AbortError")return; // user closed the share sheet
+    }
   }
   saveFile(bytes);
-  alert("كروم مابيسمحش بمشاركة ملفات إكسل مباشرة من الموقع.\nنزّلت الملف في التنزيلات باسم Rasd Zaki.xlsx\nافتح تطبيق «الملفات» ← التنزيلات، اضغط على الملف مطولاً ← مشاركة ← واتساب.");
+  alert("تم تنزيل الملف باسم تشييك Rasd Zaki.xlsx. للمشاركة: افتح التنزيلات ثم مشاركة واختر واتساب أو WhatsApp Business.");
 }
 $("dlBtn").onclick=()=>{if(S&&S.out)shareFile(S.out)};
 $("saveBtn").onclick=async()=>{

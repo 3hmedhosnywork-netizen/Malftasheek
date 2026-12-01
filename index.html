@@ -63,15 +63,14 @@ label{display:block}
 </style>
 </head>
 <body>
-<h1>دمج محافظ اللوحات <span class="mut" style="font-size:.7rem">v38</span></h1>
+<h1>دمج محافظ اللوحات <span class="mut" style="font-size:.7rem">v35</span></h1>
 
 <div class="card">
 <h2>١) الشيت الأساسي المجمع (xlsx)</h2>
 <input type="file" id="mainf" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
 <div id="mainInfo" class="mut"></div>
 
-<button id="saveBtn" type="button" style="background:#128c48;color:#fff;border:1px solid #128c48">🟢 مشاركة واتساب</button>
-<div class="mut" style="font-size:.82rem;margin-top:5px">اضغط ثم اختار WhatsApp أو WhatsApp Business من نافذة المشاركة لإرسال ملف Excel.</div>
+<button id="saveBtn" type="button" style="background:transparent;color:var(--ac);border:1px solid var(--ac)">📤 مشاركة آخر شيت</button>
 <button id="restoreBtn" hidden>استرجاع آخر شيت محفوظ</button>
 <div id="cols" hidden>
 <label class="mut">عمود اللوحة<select id="pcol"></select></label>
@@ -865,19 +864,18 @@ function saveFile(bytes){
 }
 async function shareFile(bytes){
   const f=new File([bytes],"تشييك Rasd Zaki.xlsx",{type:XMIME});
-  // Use Android's native file-share chooser only when the browser confirms file support.
-  if(typeof navigator.share==="function" && typeof navigator.canShare==="function"){
+  // Android/Chrome file-share sheet: WhatsApp Messenger and WhatsApp Business
+  // appear as available targets when installed and supported by the device.
+  if(typeof navigator.share==="function"){
     try{
-      if(navigator.canShare({files:[f]})){
-        await navigator.share({files:[f],title:"تشييك Rasd Zaki.xlsx"});
-        return;
-      }
+      await navigator.share({files:[f],title:"Rasd Zaki",text:"الملف المحدث من رصد ذكي"});
+      return;
     }catch(e){
-      if(e&&e.name==="AbortError")return; // user closed the chooser
+      if(e&&e.name==="AbortError")return; // user closed the share sheet
     }
   }
   saveFile(bytes);
-  alert("المتصفح لا يدعم مشاركة ملف Excel مباشرة. تم تنزيل الملف؛ افتح التنزيلات واضغط مشاركة ثم اختر واتساب.");
+  alert("تم تنزيل الملف باسم تشييك Rasd Zaki.xlsx. للمشاركة: افتح التنزيلات ثم مشاركة واختر واتساب أو WhatsApp Business.");
 }
 $("dlBtn").onclick=()=>{if(S&&S.out)shareFile(S.out)};
 $("saveBtn").onclick=async()=>{

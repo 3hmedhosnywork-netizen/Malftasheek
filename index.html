@@ -63,7 +63,7 @@ label{display:block}
 </style>
 </head>
 <body>
-<h1>دمج محافظ اللوحات <span class="mut" style="font-size:.7rem">v37</span></h1>
+<h1>دمج محافظ اللوحات <span class="mut" style="font-size:.7rem">v38</span></h1>
 
 <div class="card">
 <h2>١) الشيت الأساسي المجمع (xlsx)</h2>
@@ -865,18 +865,19 @@ function saveFile(bytes){
 }
 async function shareFile(bytes){
   const f=new File([bytes],"تشييك Rasd Zaki.xlsx",{type:XMIME});
-  // Request Android's native share chooser with the Excel file only.
-  // File-sharing support varies by browser/device; never silently claim it opened.
-  if(typeof navigator.share==="function"){
+  // Use Android's native file-share chooser only when the browser confirms file support.
+  if(typeof navigator.share==="function" && typeof navigator.canShare==="function"){
     try{
-      await navigator.share({files:[f],title:"إرسال ملف Excel عبر واتساب"});
-      return;
+      if(navigator.canShare({files:[f]})){
+        await navigator.share({files:[f],title:"تشييك Rasd Zaki.xlsx"});
+        return;
+      }
     }catch(e){
-      if(e&&e.name==="AbortError")return; // user closed the share sheet
+      if(e&&e.name==="AbortError")return; // user closed the chooser
     }
   }
   saveFile(bytes);
-  alert("تعذر فتح المشاركة المباشرة من المتصفح؛ تم تنزيل الملف. افتح التنزيلات ثم مشاركة.");
+  alert("المتصفح لا يدعم مشاركة ملف Excel مباشرة. تم تنزيل الملف؛ افتح التنزيلات واضغط مشاركة ثم اختر واتساب.");
 }
 $("dlBtn").onclick=()=>{if(S&&S.out)shareFile(S.out)};
 $("saveBtn").onclick=async()=>{

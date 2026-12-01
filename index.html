@@ -63,14 +63,15 @@ label{display:block}
 </style>
 </head>
 <body>
-<h1>دمج محافظ اللوحات <span class="mut" style="font-size:.7rem">v36</span></h1>
+<h1>دمج محافظ اللوحات <span class="mut" style="font-size:.7rem">v37</span></h1>
 
 <div class="card">
 <h2>١) الشيت الأساسي المجمع (xlsx)</h2>
 <input type="file" id="mainf" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
 <div id="mainInfo" class="mut"></div>
 
-<button id="saveBtn" type="button" style="background:transparent;color:var(--ac);border:1px solid var(--ac)">📤 مشاركة آخر شيت</button>
+<button id="saveBtn" type="button" style="background:#128c48;color:#fff;border:1px solid #128c48">🟢 مشاركة واتساب</button>
+<div class="mut" style="font-size:.82rem;margin-top:5px">اضغط ثم اختار WhatsApp أو WhatsApp Business من نافذة المشاركة لإرسال ملف Excel.</div>
 <button id="restoreBtn" hidden>استرجاع آخر شيت محفوظ</button>
 <div id="cols" hidden>
 <label class="mut">عمود اللوحة<select id="pcol"></select></label>
@@ -868,7 +869,7 @@ async function shareFile(bytes){
   // File-sharing support varies by browser/device; never silently claim it opened.
   if(typeof navigator.share==="function"){
     try{
-      await navigator.share({files:[f],title:"Rasd Zaki"});
+      await navigator.share({files:[f],title:"إرسال ملف Excel عبر واتساب"});
       return;
     }catch(e){
       if(e&&e.name==="AbortError")return; // user closed the share sheet

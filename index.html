@@ -364,7 +364,7 @@ $("walf").onchange=async e=>{
     const validPairs=chosen.rawData.map((r,k)=>({row:r,excelRow:chosen.rawExcelRows[k]})).filter(x=>isSaudiPlateValue(x.row[chosen.pi]));
     const data=validPairs.map(x=>x.row);
     const wallet={name:f.name+" · "+chosen.sheetName,heads:chosen.heads,data,pi:chosen.pi,isWalletUpload:true,isAlAhli:targetAlAhli,_sourceExcelRows:validPairs.map(x=>x.excelRow)};
-    wallet.certCol=detectRepoColumn(wallet);
+    wallet.certCols=detectCertificateColumns(wallet);
     if(targetAlAhli){
       if(!/\.xlsx$/i.test(f.name)){alert("ميزة تمييز الأصفر لمحفظة البيت الأهلي تحتاج ملف XLSX للحفاظ على ألوان الخلايا. لم تتم إضافة هذه المحفظة.");continue;}
       try{wallet.yellowRows=await findYellowPlateRows(buf,chosen.sheetName,chosen.pi,validPairs.map(x=>x.excelRow));}
@@ -575,11 +575,27 @@ ${cols}${head}${pasteList}${ow}${nameBox}</div>`;
   $("applyBox").hidden=!W.length;
 }
 
-function detectRepoColumn(w){
-  let best=-1,count=0;
+function detectCertificateColumns(w){
   const n=Math.max(w.heads.length,...w.data.map(r=>r.length));
-  for(let c=0;c<n;c++){let k=0;for(const r of w.data)if(/REPO/i.test(String(r[c]??"")))k++;if(k>count){count=k;best=c}}
-  return count?best:-1;
+  const normHead=v=>String(v??"").toLowerCase().replace(/[\s_.-]+/g,"").trim();
+  let repoCol=w.heads.findIndex(h=>/^(repo|repository)$/i.test(normHead(h)));
+  let arnCol=w.heads.findIndex(h=>/^arn$/i.test(normHead(h)));
+  // If headers are missing or non-standard, identify columns from their actual values.
+  const counts=Array.from({length:n},()=>({repo:0,arn:0}));
+  for(let c=0;c<n;c++)for(const r of w.data){
+    const v=String(r[c]??"").trim();
+    if(/^REPO(?:[-\s]|$)/i.test(v))counts[c].repo++;
+    if(/^ARN[0-9A-Z-]*$/i.test(v))counts[c].arn++;
+  }
+  if(repoCol<0){let best=0;counts.forEach((x,c)=>{if(x.repo>best){best=x.repo;repoCol=c}});if(!best)repoCol=-1;}
+  if(arnCol<0){let best=0;counts.forEach((x,c)=>{if(c!==repoCol&&x.arn>best){best=x.arn;arnCol=c}});if(!best)arnCol=-1;}
+  return {repoCol,arnCol};
+}
+function certificateValue(w,r){
+  const cols=w.certCols||{repoCol:-1,arnCol:-1};
+  const repo=cols.repoCol>=0?String(r[cols.repoCol]??"").trim():"";
+  if(repo)return repo;
+  return cols.arnCol>=0?String(r[cols.arnCol]??"").trim():"";
 }
 function removeTwoEmptyColsBeforeCertificate(wb){
   // In the second (data) worksheet, remove only the two fully empty columns
@@ -721,7 +737,7 @@ $("applyBtn").onclick=async()=>{
         const sourceIndex=w.data.indexOf(r);
         if(w.isAlAhli&&w.commission&&w.yellowRows&&w.yellowRows.has(sourceIndex))suppliedType=addCommissionToType(suppliedType,w.commission);
         if(suppliedType&&typeDest>0)(ownerRows.get(z.key)||[]).forEach(rr=>{const tc=ws.getRow(rr).getCell(typeDest);tc.value=suppliedType;if(w.isAlAhli&&w.commission&&w.yellowRows&&w.yellowRows.has(sourceIndex))markYellowTypeCell(tc)});
-        const certVal=w.certCol>=0?String(r[w.certCol]??"").trim():"";if(certVal&&/REPO/i.test(certVal))(ownerRows.get(z.key)||[]).forEach(rr=>{ws.getRow(rr).getCell(S.certDest).value=certVal});
+        const certVal=certificateValue(w,r);if(certVal)(ownerRows.get(z.key)||[]).forEach(rr=>{ws.getRow(rr).getCell(S.certDest).value=certVal});
         skippedDuplicates++;continue;
       }
       ownerKeys.add(z.key);
@@ -730,7 +746,7 @@ $("applyBtn").onclick=async()=>{
         if(j===-2)return plate;if(j===-3)return w.name2;
         if(j===-4)return String(r[w.ci]==null?"":r[w.ci]).replace(/\s/g,"").toUpperCase();
         if(j===-5){let tv=vehicleTypeValue(w,r);const sourceIndex=w.data.indexOf(r);if(w.isAlAhli&&w.commission&&w.yellowRows&&w.yellowRows.has(sourceIndex))tv=addCommissionToType(tv,w.commission);return tv;}
-        if(j===-6){const v=w.certCol>=0?String(r[w.certCol]??"").trim():"";return /REPO/i.test(v)?v:"";}
+        if(j===-6)return certificateValue(w,r);
         if(j<0)return "";
         const v=String(r[j]).trim();
         return /^-?\d{1,12}(\.\d+)?$/.test(v)?Number(v):v;

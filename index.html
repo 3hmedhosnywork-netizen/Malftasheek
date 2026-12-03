@@ -577,25 +577,30 @@ ${cols}${head}${pasteList}${ow}${nameBox}</div>`;
 
 function detectCertificateColumns(w){
   const n=Math.max(w.heads.length,...w.data.map(r=>r.length));
-  const normHead=v=>String(v??"").toLowerCase().replace(/[\s_.-]+/g,"").trim();
-  let repoCol=w.heads.findIndex(h=>/^(repo|repository)$/i.test(normHead(h)));
-  let arnCol=w.heads.findIndex(h=>/^arn$/i.test(normHead(h)));
-  // If headers are missing or non-standard, identify columns from their actual values.
-  const counts=Array.from({length:n},()=>({repo:0,arn:0}));
+  // Detect certificate sources from cell contents, not column headings.
+  // Priority when several source columns exist: REPO, then ARN, then 16-digit number.
+  const counts=Array.from({length:n},()=>({repo:0,arn:0,numeric:0}));
   for(let c=0;c<n;c++)for(const r of w.data){
-    const v=String(r[c]??"").trim();
+    const raw=r[c];
+    const v=String(raw??"").trim();
     if(/^REPO(?:[-\s]|$)/i.test(v))counts[c].repo++;
     if(/^ARN[0-9A-Z-]*$/i.test(v))counts[c].arn++;
+    if(/^\d{16}$/.test(v))counts[c].numeric++;
   }
-  if(repoCol<0){let best=0;counts.forEach((x,c)=>{if(x.repo>best){best=x.repo;repoCol=c}});if(!best)repoCol=-1;}
-  if(arnCol<0){let best=0;counts.forEach((x,c)=>{if(c!==repoCol&&x.arn>best){best=x.arn;arnCol=c}});if(!best)arnCol=-1;}
-  return {repoCol,arnCol};
+  const bestColumn=(kind,excluded=[])=>{
+    let best=-1,bestCount=0;
+    counts.forEach((x,c)=>{if(!excluded.includes(c)&&x[kind]>bestCount){bestCount=x[kind];best=c;}});
+    return best;
+  };
+  const repoCol=bestColumn("repo");
+  const arnCol=bestColumn("arn",[repoCol]);
+  const numericCol=bestColumn("numeric",[repoCol,arnCol]);
+  return {repoCol,arnCol,numericCol};
 }
 function certificateValue(w,r){
-  const cols=w.certCols||{repoCol:-1,arnCol:-1};
-  const repo=cols.repoCol>=0?String(r[cols.repoCol]??"").trim():"";
-  if(repo)return repo;
-  return cols.arnCol>=0?String(r[cols.arnCol]??"").trim():"";
+  const cols=w.certCols||{repoCol:-1,arnCol:-1,numericCol:-1};
+  const valueAt=c=>c>=0?String(r[c]??"").trim():"";
+  return valueAt(cols.repoCol)||valueAt(cols.arnCol)||valueAt(cols.numericCol);
 }
 function removeTwoEmptyColsBeforeCertificate(wb){
   // In the second (data) worksheet, remove only the two fully empty columns

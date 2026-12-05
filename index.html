@@ -803,107 +803,82 @@ $("applyBtn").onclick=async()=>{
 };
 
 // V32 owner-management tools: working selection controls and awaited persistence.
+// V43 Owner Manager: rebuilt around the persisted workbook; never reports success before verification.
 let ownerManageSelected="";const ownerBulkSelected=new Set();
-function updateOwnerBulkUI(){if(!S||!S.byOwner)return;const count=ownerBulkSelected.size;$("ownerSelectedCount").textContent=count+" محدد";$("ownerBulkDelete").disabled=count===0;const visible=[...S.byOwner.keys()].filter(n=>n.toLocaleLowerCase().includes(String($("ownerSearch").value||"").trim().toLocaleLowerCase()));$("ownerSelectAll").checked=visible.length>0&&visible.every(n=>ownerBulkSelected.has(n));$("ownerSelectAll").indeterminate=visible.some(n=>ownerBulkSelected.has(n))&&!$("ownerSelectAll").checked}
+function updateOwnerBulkUI(){
+  if(!S||!S.byOwner)return;
+  const count=ownerBulkSelected.size;$("ownerSelectedCount").textContent=count+" محدد";$("ownerBulkDelete").disabled=count===0;
+  const visible=[...S.byOwner.keys()].filter(n=>n.toLocaleLowerCase().includes(String($("ownerSearch").value||"").trim().toLocaleLowerCase()));
+  $("ownerSelectAll").checked=visible.length>0&&visible.every(n=>ownerBulkSelected.has(n));
+  $("ownerSelectAll").indeterminate=visible.some(n=>ownerBulkSelected.has(n))&&!$("ownerSelectAll").checked;
+}
 function renderOwnerManager(){
-  const panel=$("ownerManagePanel"),list=$("ownerManageList"),query=String($("ownerSearch").value||"").trim().toLocaleLowerCase();
-  if(!S||!S.byOwner){list.innerHTML='<div class="er">حمّل الشيت الأساسي أولاً.</div>';return}
-  const names=[...S.byOwner.keys()].sort((a,b)=>a.localeCompare(b,"ar"));const visible=names.filter(n=>n.toLocaleLowerCase().includes(query));
-  list.innerHTML=visible.map(n=>`<div class="owner-card"><input type="checkbox" class="ownerSelect" aria-label="تحديد ${esc(n)}" data-owner="${esc(n)}" ${ownerBulkSelected.has(n)?"checked":""}><div class="owner-card-main"><div class="owner-card-name">${esc(n)}</div><span class="owner-card-count">${S.byOwner.get(n).length} صف</span><div class="owner-card-actions"><button type="button" class="ownerRename" data-owner="${esc(n)}" title="تعديل الاسم"><span>تعديل الاسم</span></button><button type="button" class="ownerDelete" data-owner="${esc(n)}" title="حذف المالك"><span>حذف</span></button></div></div></div>`).join("")||'<div class="mut">لا توجد أسماء مطابقة.</div>';
+  const list=$("ownerManageList"),query=String($("ownerSearch").value||"").trim().toLocaleLowerCase();
+  if(!S||!S.byOwner){list.innerHTML='<div class="er">لا يوجد شيت محفوظ يمكن إدارته.</div>';return}
+  const names=[...S.byOwner.keys()].sort((a,b)=>a.localeCompare(b,"ar")),visible=names.filter(n=>n.toLocaleLowerCase().includes(query));
+  list.innerHTML=visible.map(n=>`<div class="owner-card"><input type="checkbox" class="ownerSelect" aria-label="تحديد ${esc(n)}" data-owner="${esc(n)}" ${ownerBulkSelected.has(n)?"checked":""}><div class="owner-card-main"><div class="owner-card-name">${esc(n)}</div><span class="owner-card-count">${S.byOwner.get(n).length} صف</span><div class="owner-card-actions"><button type="button" class="ownerRename" data-owner="${esc(n)}">تعديل الاسم</button><button type="button" class="ownerDelete" data-owner="${esc(n)}">حذف</button></div></div></div>`).join("")||'<div class="mut">لا توجد أسماء مطابقة.</div>';
   list.querySelectorAll(".ownerSelect").forEach(c=>c.onchange=()=>{c.checked?ownerBulkSelected.add(c.dataset.owner):ownerBulkSelected.delete(c.dataset.owner);updateOwnerBulkUI()});
   list.querySelectorAll(".ownerRename").forEach(b=>b.onclick=()=>renameOwner(b.dataset.owner));
   list.querySelectorAll(".ownerDelete").forEach(b=>b.onclick=()=>deleteOwnerRows(b.dataset.owner));updateOwnerBulkUI();
 }
 async function ownerManagerWorkbook(){
-  if(!S)throw new Error("حمّل الشيت الأساسي أولاً");
-  if(!S.wb){const wb=new ExcelJS.Workbook();await wb.xlsx.load(S.bytes);S.wb=wb;S.ws=wb.getWorksheet(S.sheetName)||wb.worksheets[0]}
-  return S.ws;
+  if(!S)throw new Error("لا يوجد شيت أساسي محفوظ في ذاكرة البرنامج.");
+  const stored=await DB.get("main"),source=stored||S.bytes;
+  if(!source)throw new Error("لم يتم العثور على نسخة الشيت المحفوظة.");
+  const wb=new ExcelJS.Workbook();await wb.xlsx.load(source instanceof Uint8Array?source:new Uint8Array(source));
+  const ws=wb.getWorksheet(S.sheetName)||wb.worksheets[0];if(!ws)throw new Error("تعذر فتح ورقة البيانات من الشيت المحفوظ.");
+  S.wb=wb;S.ws=ws;S.bytes=new Uint8Array(source instanceof Uint8Array?source:new Uint8Array(source));return ws;
 }
 async function persistOwnerManagerChange(){
-  // Serialize the exact workbook currently being edited and persist it before reporting success.
-  const bytes=new Uint8Array(await S.wb.xlsx.writeBuffer());
-  await DB.set("main",bytes);
-  const saved=await DB.get("main");
-  if(!saved || saved.byteLength!==bytes.byteLength)throw new Error("لم يتم حفظ ملف Excel الأساسي في التخزين المحلي.");
-  // Re-open the saved bytes and verify the workbook itself, not just the UI/index.
-  const verifyWb=new ExcelJS.Workbook();
-  await verifyWb.xlsx.load(saved);
-  const verifyWs=verifyWb.getWorksheet(S.sheetName)||verifyWb.worksheets[0];
-  if(!verifyWs)throw new Error("تعذر فتح الشيت بعد الحفظ للتحقق من الحذف.");
-  S.wb=verifyWb;S.ws=verifyWs;S.bytes=new Uint8Array(saved);S.out=new Uint8Array(saved);
-  S.fileName="النسخة المعدلة من إدارة الملاك V42";
-  buildIndex();
-  await DB.set("index",{pc:S.pc,oc:S.oc,h:S.h,heads:S.heads,sheetName:S.sheetName,ar:S.ar,dump:S.dump,name:S.fileName,at:Date.now(),v:6});
-  const savedIndex=await DB.get("index");
-  if(!savedIndex || !Array.isArray(savedIndex.dump) || savedIndex.dump.length!==S.dump.length)throw new Error("تم حفظ ملف Excel لكن تعذر تحديث فهرس الملاك.");
-  renderWallets();$("dlBtn").hidden=false;
-  $("mainInfo").innerHTML='<span class="ok">تم حفظ الشيت والتحقق من الملف المحفوظ · '+S.byOwner.size+' مالك</span>';
-  renderOwnerManager();
+  const bytes=new Uint8Array(await S.wb.xlsx.writeBuffer());await DB.set("main",bytes);
+  const saved=await DB.get("main");if(!saved)throw new Error("فشل حفظ الشيت في ذاكرة البرنامج.");
+  const verifyWb=new ExcelJS.Workbook();await verifyWb.xlsx.load(saved instanceof Uint8Array?saved:new Uint8Array(saved));
+  const verifyWs=verifyWb.getWorksheet(S.sheetName)||verifyWb.worksheets[0];if(!verifyWs)throw new Error("تعذر إعادة فتح الشيت بعد الحفظ.");
+  S.wb=verifyWb;S.ws=verifyWs;S.bytes=new Uint8Array(saved);S.out=new Uint8Array(saved);buildIndex();
+  await DB.set("index",{pc:S.pc,oc:S.oc,h:S.h,heads:S.heads,sheetName:S.sheetName,ar:S.ar,dump:S.dump,name:S.fileName,at:Date.now(),v:5});
+  const [checkBytes,checkIndex]=await Promise.all([DB.get("main"),DB.get("index")]);
+  if(!checkBytes||!checkIndex||checkIndex.v!==5)throw new Error("تم حفظ الملف لكن تعذر تثبيت بيانات الاستعادة.");
+  renderWallets();$("dlBtn").hidden=false;$("mainInfo").innerHTML='<span class="ok">تم حفظ الشيت الأساسي والتحقق من إمكانية استعادته.</span>';renderOwnerManager();
 }
 async function renameOwner(oldName){
   const newName=prompt("اكتب الاسم الجديد للمالك:\n"+oldName,oldName);if(newName===null)return;
-  const cleaned=String(newName).trim();if(!cleaned){alert("اسم المالك لا يمكن أن يكون فارغًا.");return}
-  if(cleaned===oldName)return;
-  if(!confirm("تأكيد تعديل اسم المالك؟\n\nمن: "+oldName+"\nإلى: "+cleaned+"\n\nسيتم تعديل الاسم في كل صفوف هذا المالك فقط، دون تغيير اللوحات أو البيانات الأخرى."))return;
-  try{const ws=await ownerManagerWorkbook(),rows=S.byOwner.get(oldName)||[];rows.forEach(r=>{ws.getRow(r).getCell(S.oc).value=cleaned});await persistOwnerManagerChange();$("ownerManageStatus").textContent="تم تعديل الاسم في "+rows.length+" صف."}
-  catch(e){alert("تعذر تعديل الاسم: "+e.message)}
+  const cleaned=String(newName).trim();if(!cleaned){alert("اسم المالك لا يمكن أن يكون فارغًا.");return}if(cleaned===oldName)return;
+  if(!confirm("تأكيد تعديل اسم المالك؟\n\nمن: "+oldName+"\nإلى: "+cleaned))return;
+  try{const ws=await ownerManagerWorkbook(),rows=[];for(let r=S.h+1;r<=ws.rowCount;r++)if(ctext(ws.getRow(r).getCell(S.oc))===oldName)rows.push(r);
+    if(!rows.length)throw new Error("لم يتم العثور على صفوف المالك في الشيت المحفوظ.");
+    rows.forEach(r=>{ws.getRow(r).getCell(S.oc).value=cleaned});await persistOwnerManagerChange();
+    if(S.byOwner.has(oldName)||!S.byOwner.has(cleaned))throw new Error("فشل التحقق من تعديل اسم المالك بعد الحفظ.");
+    $("ownerManageStatus").textContent="تم تعديل الاسم في "+rows.length+" صف بعد التحقق من الملف المحفوظ.";
+  }catch(e){alert("تعذر تعديل الاسم: "+e.message)}
 }
-function deleteRowsByContiguousRanges(ws,rowNumbers){
-  const sorted=[...new Set(rowNumbers)].sort((a,b)=>a-b);
-  if(!sorted.length)return 0;
-  const ranges=[];let start=sorted[0],end=sorted[0];
-  for(let i=1;i<sorted.length;i++){
-    if(sorted[i]===end+1){end=sorted[i];continue}
-    ranges.push([start,end]);start=end=sorted[i];
-  }
-  ranges.push([start,end]);
-  // Remove whole contiguous blocks from bottom to top so earlier row indexes stay valid.
-  for(let i=ranges.length-1;i>=0;i--){
-    const [a,b]=ranges[i];ws.spliceRows(a,b-a+1);
-  }
-  return sorted.length;
+function removeOwnerRowsSafely(ws,rowNumbers){
+  const rows=[...new Set(rowNumbers)].sort((a,b)=>b-a);
+  for(const r of rows)ws.spliceRows(r,1);
+  return rows.length;
 }
 async function deleteOwnerRows(owner){
-  try{
-    const ws=await ownerManagerWorkbook();
-    const actual=[];
-    for(let r=S.h+1;r<=ws.rowCount;r++){
-      if(ctext(ws.getRow(r).getCell(S.oc))===owner)actual.push(r);
-    }
-    if(!actual.length){alert("لم يتم العثور على صفوف لهذا المالك في الشيت المحفوظ.");return}
-    if(!confirm("تأكيد الحذف النهائي؟\n\nالمالك: "+owner+"\nعدد الصفوف التي سيتم حذفها: "+actual.length+"\n\nسيتم حذف كل الصفوف الخاصة بهذا المالك (كل اللوحات والبيانات في الصفوف)."))return;
-    const removed=deleteRowsByContiguousRanges(ws,actual);
-    await persistOwnerManagerChange();
-    const remains=[];for(let r=S.h+1;r<=S.ws.rowCount;r++){if(ctext(S.ws.getRow(r).getCell(S.oc))===owner)remains.push(r)}
-    if(remains.length)throw new Error("التحقق بعد الحفظ وجد "+remains.length+" صفًا ما زال باسم المالك.");
-    ownerBulkSelected.delete(owner);
-    $("ownerManageStatus").textContent="تم حذف "+removed+" صف والتحقق من اختفاء المالك من الشيت المحفوظ.";
-  }catch(e){alert("لم يكتمل حذف المالك أو التحقق من حفظه: "+e.message)}
+  try{const ws=await ownerManagerWorkbook(),rows=[];for(let r=S.h+1;r<=ws.rowCount;r++)if(ctext(ws.getRow(r).getCell(S.oc))===owner)rows.push(r);
+    if(!rows.length){alert("المالك غير موجود في الشيت المحفوظ؛ لم يتم تنفيذ أي تغيير.");return}
+    if(!confirm("حذف المالك "+owner+"؟ سيتم حذف "+rows.length+" صف من الشيت الأساسي المحفوظ."))return;
+    removeOwnerRowsSafely(ws,rows);await persistOwnerManagerChange();
+    if(S.byOwner.has(owner))throw new Error("المالك ما زال موجودًا بعد إعادة فتح الملف المحفوظ؛ لم يتم إعلان نجاح الحذف.");
+    ownerBulkSelected.delete(owner);$("ownerManageStatus").textContent="تم حذف المالك والتحقق من اختفائه من الشيت المحفوظ.";
+  }catch(e){alert("لم يكتمل الحذف: "+e.message)}
 }
 async function deleteSelectedOwners(){
-  try{
-    const owners=[...ownerBulkSelected].filter(n=>S&&S.byOwner&&S.byOwner.has(n));
-    if(!owners.length){alert("حدد مالكًا واحدًا على الأقل.");return}
-    const ws=await ownerManagerWorkbook(),rowSet=[];
-    for(let r=S.h+1;r<=ws.rowCount;r++){
-      if(owners.includes(ctext(ws.getRow(r).getCell(S.oc))))rowSet.push(r);
-    }
-    if(!rowSet.length){alert("لم يتم العثور على صفوف للملاك المحددين في الشيت المحفوظ.");return}
-    if(!confirm("تأكيد الحذف النهائي للملاك المحددين؟\n\nعدد الملاك: "+owners.length+"\nعدد الصفوف: "+rowSet.length+"\n\nسيتم حذف جميع صفوف هؤلاء الملاك بكل اللوحات والبيانات."))return;
-    const removed=deleteRowsByContiguousRanges(ws,rowSet);
-    await persistOwnerManagerChange();
-    const remaining=[];for(let r=S.h+1;r<=S.ws.rowCount;r++){
-      if(owners.includes(ctext(S.ws.getRow(r).getCell(S.oc))))remaining.push(r);
-    }
-    if(remaining.length)throw new Error("التحقق بعد الحفظ وجد "+remaining.length+" صفًا للملاك المحددين ما زال موجودًا.");
-    ownerBulkSelected.clear();
-    $("ownerManageStatus").textContent="تم حذف "+owners.length+" مالك وإزالة "+removed+" صف، وتم التحقق من الشيت المحفوظ.";
-  }catch(e){alert("لم يكتمل الحذف الجماعي أو التحقق من حفظه: "+e.message)}
+  try{const owners=[...ownerBulkSelected];if(!owners.length){alert("حدد مالكًا واحدًا على الأقل.");return}
+    const ws=await ownerManagerWorkbook(),rows=[];for(let r=S.h+1;r<=ws.rowCount;r++)if(owners.includes(ctext(ws.getRow(r).getCell(S.oc))))rows.push(r);
+    if(!rows.length){alert("لم يتم العثور على صفوف للملاك المحددين في الشيت المحفوظ.");return}
+    if(!confirm("حذف "+owners.length+" مالك؟ سيتم حذف "+rows.length+" صف من الشيت الأساسي المحفوظ."))return;
+    removeOwnerRowsSafely(ws,rows);await persistOwnerManagerChange();
+    const remaining=owners.filter(n=>S.byOwner.has(n));if(remaining.length)throw new Error("بعض الملاك ما زالوا موجودين بعد إعادة فتح الملف المحفوظ: "+remaining.join("، "));
+    ownerBulkSelected.clear();$("ownerManageStatus").textContent="تم حذف "+owners.length+" مالك وإزالة "+rows.length+" صف، والتحقق من الملف المحفوظ.";
+  }catch(e){alert("لم يكتمل الحذف الجماعي: "+e.message)}
 }
 $("ownerSelectAll").onchange=()=>{const q=String($("ownerSearch").value||"").trim().toLocaleLowerCase();[...S.byOwner.keys()].filter(n=>n.toLocaleLowerCase().includes(q)).forEach(n=>$("ownerSelectAll").checked?ownerBulkSelected.add(n):ownerBulkSelected.delete(n));renderOwnerManager()};
 $("ownerBulkDelete").onclick=deleteSelectedOwners;
-$("ownerManageBtn").onclick=()=>{if(!S){alert("حمّل الشيت الأساسي أولاً.");return}$("ownerManagePanel").hidden=false;renderOwnerManager()};
-$("ownerManageClose").onclick=()=>{$("ownerManagePanel").hidden=true};
+$("ownerManageBtn").onclick=async()=>{try{await ownerManagerWorkbook();$("ownerManagePanel").hidden=false;renderOwnerManager()}catch(e){alert("تعذر فتح إدارة الملاك: "+e.message)}};
+$("ownerManageClose").onclick=()=>$("ownerManagePanel").hidden=true;
 $("ownerSearch").oninput=renderOwnerManager;
 
 const XMIME="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";

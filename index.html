@@ -820,14 +820,24 @@ async function ownerManagerWorkbook(){
   return S.ws;
 }
 async function persistOwnerManagerChange(){
-  S.out=new Uint8Array(await S.wb.xlsx.writeBuffer());S.bytes=S.out;S.fileName="النسخة المعدلة من إدارة الملاك V34";
-  await DB.set("main",S.out);
+  // Serialize the exact workbook currently being edited and persist it before reporting success.
+  const bytes=new Uint8Array(await S.wb.xlsx.writeBuffer());
+  await DB.set("main",bytes);
+  const saved=await DB.get("main");
+  if(!saved || saved.byteLength!==bytes.byteLength)throw new Error("لم يتم حفظ ملف Excel الأساسي في التخزين المحلي.");
+  // Re-open the saved bytes and verify the workbook itself, not just the UI/index.
+  const verifyWb=new ExcelJS.Workbook();
+  await verifyWb.xlsx.load(saved);
+  const verifyWs=verifyWb.getWorksheet(S.sheetName)||verifyWb.worksheets[0];
+  if(!verifyWs)throw new Error("تعذر فتح الشيت بعد الحفظ للتحقق من الحذف.");
+  S.wb=verifyWb;S.ws=verifyWs;S.bytes=new Uint8Array(saved);S.out=new Uint8Array(saved);
+  S.fileName="النسخة المعدلة من إدارة الملاك V42";
   buildIndex();
-  // Wait for the owner index write as well; otherwise a refresh can restore stale owner names/counts.
-  await DB.set("index",{pc:S.pc,oc:S.oc,h:S.h,heads:S.heads,sheetName:S.sheetName,ar:S.ar,dump:S.dump,name:S.fileName,at:Date.now(),v:5});
-  const check=await DB.get("main");if(!check||check.byteLength!==S.out.byteLength)throw new Error("تعذر التحقق من حفظ الشيت في التخزين المحلي");const checkIndex=await DB.get("index");if(!checkIndex||!checkIndex.dump||checkIndex.dump.length!==S.dump.length)throw new Error("تعذر التحقق من حفظ فهرس الملاك");
+  await DB.set("index",{pc:S.pc,oc:S.oc,h:S.h,heads:S.heads,sheetName:S.sheetName,ar:S.ar,dump:S.dump,name:S.fileName,at:Date.now(),v:6});
+  const savedIndex=await DB.get("index");
+  if(!savedIndex || !Array.isArray(savedIndex.dump) || savedIndex.dump.length!==S.dump.length)throw new Error("تم حفظ ملف Excel لكن تعذر تحديث فهرس الملاك.");
   renderWallets();$("dlBtn").hidden=false;
-  $("mainInfo").innerHTML='<span class="ok">تم حفظ التحديث محليًا والتحقق منه · '+S.byOwner.size+' مالك</span>';
+  $("mainInfo").innerHTML='<span class="ok">تم حفظ الشيت والتحقق من الملف المحفوظ · '+S.byOwner.size+' مالك</span>';
   renderOwnerManager();
 }
 async function renameOwner(oldName){
@@ -854,21 +864,41 @@ function deleteRowsByContiguousRanges(ws,rowNumbers){
   return sorted.length;
 }
 async function deleteOwnerRows(owner){
-  if(!S||!S.ws){alert("حمّل الشيت الأساسي أولاً.");return}
-  const ws=await ownerManagerWorkbook();
-  const actual=[];for(let r=S.h+1;r<=ws.rowCount;r++){if(ctext(ws.getRow(r).getCell(S.oc))===owner)actual.push(r)}
-  if(!actual.length){alert("لم يتم العثور على صفوف لهذا المالك.");return}
-  if(!confirm("تأكيد الحذف النهائي؟\n\nالمالك: "+owner+"\nعدد الصفوف التي سيتم حذفها: "+actual.length+"\n\nسيتم حذف كل الصفوف الخاصة بهذا المالك (كل اللوحات والبيانات في الصفوف)."))return;
-  try{deleteRowsByContiguousRanges(ws,actual);ownerBulkSelected.delete(owner);await persistOwnerManagerChange();$("ownerManageStatus").textContent="تم حذف "+actual.length+" صف للمالك: "+owner;}
-  catch(e){alert("تعذر حذف المالك: "+e.message)}
+  try{
+    const ws=await ownerManagerWorkbook();
+    const actual=[];
+    for(let r=S.h+1;r<=ws.rowCount;r++){
+      if(ctext(ws.getRow(r).getCell(S.oc))===owner)actual.push(r);
+    }
+    if(!actual.length){alert("لم يتم العثور على صفوف لهذا المالك في الشيت المحفوظ.");return}
+    if(!confirm("تأكيد الحذف النهائي؟\n\nالمالك: "+owner+"\nعدد الصفوف التي سيتم حذفها: "+actual.length+"\n\nسيتم حذف كل الصفوف الخاصة بهذا المالك (كل اللوحات والبيانات في الصفوف)."))return;
+    const removed=deleteRowsByContiguousRanges(ws,actual);
+    await persistOwnerManagerChange();
+    const remains=[];for(let r=S.h+1;r<=S.ws.rowCount;r++){if(ctext(S.ws.getRow(r).getCell(S.oc))===owner)remains.push(r)}
+    if(remains.length)throw new Error("التحقق بعد الحفظ وجد "+remains.length+" صفًا ما زال باسم المالك.");
+    ownerBulkSelected.delete(owner);
+    $("ownerManageStatus").textContent="تم حذف "+removed+" صف والتحقق من اختفاء المالك من الشيت المحفوظ.";
+  }catch(e){alert("لم يكتمل حذف المالك أو التحقق من حفظه: "+e.message)}
 }
 async function deleteSelectedOwners(){
- const owners=[...ownerBulkSelected].filter(n=>S&&S.byOwner&&S.byOwner.has(n));if(!owners.length)return;
- const ws=await ownerManagerWorkbook(),rowSet=[];for(let r=S.h+1;r<=ws.rowCount;r++){if(owners.includes(ctext(ws.getRow(r).getCell(S.oc))))rowSet.push(r)}
- if(!rowSet.length){alert("لم يتم العثور على صفوف للملاك المحددين.");return}
- if(!confirm("تأكيد الحذف النهائي للملاك المحددين؟\n\nعدد الملاك: "+owners.length+"\nعدد الصفوف: "+rowSet.length+"\n\nسيتم حذف جميع صفوف هؤلاء الملاك بكل اللوحات والبيانات."))return;
- try{deleteRowsByContiguousRanges(ws,rowSet);ownerBulkSelected.clear();await persistOwnerManagerChange();$("ownerManageStatus").textContent="تم حذف "+owners.length+" مالك وإزالة "+rowSet.length+" صف."}
- catch(e){alert("تعذر حذف الملاك المحددين: "+e.message)}
+  try{
+    const owners=[...ownerBulkSelected].filter(n=>S&&S.byOwner&&S.byOwner.has(n));
+    if(!owners.length){alert("حدد مالكًا واحدًا على الأقل.");return}
+    const ws=await ownerManagerWorkbook(),rowSet=[];
+    for(let r=S.h+1;r<=ws.rowCount;r++){
+      if(owners.includes(ctext(ws.getRow(r).getCell(S.oc))))rowSet.push(r);
+    }
+    if(!rowSet.length){alert("لم يتم العثور على صفوف للملاك المحددين في الشيت المحفوظ.");return}
+    if(!confirm("تأكيد الحذف النهائي للملاك المحددين؟\n\nعدد الملاك: "+owners.length+"\nعدد الصفوف: "+rowSet.length+"\n\nسيتم حذف جميع صفوف هؤلاء الملاك بكل اللوحات والبيانات."))return;
+    const removed=deleteRowsByContiguousRanges(ws,rowSet);
+    await persistOwnerManagerChange();
+    const remaining=[];for(let r=S.h+1;r<=S.ws.rowCount;r++){
+      if(owners.includes(ctext(S.ws.getRow(r).getCell(S.oc))))remaining.push(r);
+    }
+    if(remaining.length)throw new Error("التحقق بعد الحفظ وجد "+remaining.length+" صفًا للملاك المحددين ما زال موجودًا.");
+    ownerBulkSelected.clear();
+    $("ownerManageStatus").textContent="تم حذف "+owners.length+" مالك وإزالة "+removed+" صف، وتم التحقق من الشيت المحفوظ.";
+  }catch(e){alert("لم يكتمل الحذف الجماعي أو التحقق من حفظه: "+e.message)}
 }
 $("ownerSelectAll").onchange=()=>{const q=String($("ownerSearch").value||"").trim().toLocaleLowerCase();[...S.byOwner.keys()].filter(n=>n.toLocaleLowerCase().includes(q)).forEach(n=>$("ownerSelectAll").checked?ownerBulkSelected.add(n):ownerBulkSelected.delete(n));renderOwnerManager()};
 $("ownerBulkDelete").onclick=deleteSelectedOwners;

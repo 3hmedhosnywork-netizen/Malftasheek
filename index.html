@@ -288,17 +288,27 @@ function isYellowExcelFill(fill){
   if(rgb){const h=rgb.length===8?rgb.slice(-6):rgb;const r=parseInt(h.slice(0,2),16),g=parseInt(h.slice(2,4),16),b=parseInt(h.slice(4,6),16);return Number.isFinite(r)&&r>=200&&g>=170&&b<=115&&r-g<100;}
   return false;
 }
-async function findYellowPlateRows(buffer,sheetName,plateCol,sourceRows){
+function isGreenExcelFill(fill){
+  if(!fill||fill.type!=="pattern")return false;
+  const c=fill.fgColor||fill.bgColor||{};
+  // لون الأخضر في محفظة البيت الأهلي المرسلة: theme 9 مع tint يقارب 0.4.
+  if(Number(c.theme)===9&&Number(c.tint)>=0.35&&Number(c.tint)<=0.45)return true;
+  const rgb=String(c.argb||c.rgb||"").replace(/^#/,"").toUpperCase();
+  if(rgb){const h=rgb.length===8?rgb.slice(-6):rgb;const r=parseInt(h.slice(0,2),16),g=parseInt(h.slice(2,4),16),b=parseInt(h.slice(4,6),16);return Number.isFinite(r)&&g>=120&&g>r*1.18&&g>b*1.12&&r<210;}
+  return false;
+}
+async function findColoredPlateRows(buffer,sheetName,plateCol,sourceRows){
   const wb=new ExcelJS.Workbook();
   await wb.xlsx.load(buffer);
   const ws=wb.getWorksheet(sheetName);
   if(!ws)throw new Error("تعذر مطابقة ورقة المحفظة لقراءة ألوان الخلايا");
-  const yellow=new Set();
+  const yellow=new Set(),green=new Set();
   sourceRows.forEach((excelRow,i)=>{
     const cell=ws.getRow(excelRow).getCell(plateCol+1);
     if(isYellowExcelFill(cell.fill))yellow.add(i);
+    else if(isGreenExcelFill(cell.fill))green.add(i);
   });
-  return yellow;
+  return {yellow,green};
 }
 function addCommissionToType(value,commission){
   // القيمة التي يدخلها المستخدم تظهر كما هي قبل نوع السيارة، دون إضافة كلمة "عمولة".
@@ -367,9 +377,9 @@ $("walf").onchange=async e=>{
     wallet.certCols=detectCertificateColumns(wallet);
     if(targetAlAhli){
       if(!/\.xlsx$/i.test(f.name)){alert("ميزة تمييز الأصفر لمحفظة البيت الأهلي تحتاج ملف XLSX للحفاظ على ألوان الخلايا. لم تتم إضافة هذه المحفظة.");continue;}
-      try{wallet.yellowRows=await findYellowPlateRows(buf,chosen.sheetName,chosen.pi,validPairs.map(x=>x.excelRow));}
-      catch(styleErr){alert("تعذر قراءة تظليل اللوحات الصفراء في محفظة البيت الأهلي، لذلك لم تتم إضافة الملف لتجنب تحديث غير دقيق.\n"+styleErr.message);continue;}
-      wallet.yellowCount=wallet.yellowRows.size;
+      try{const colored=await findColoredPlateRows(buf,chosen.sheetName,chosen.pi,validPairs.map(x=>x.excelRow));wallet.yellowRows=colored.yellow;wallet.greenRows=colored.green;}
+      catch(styleErr){alert("تعذر قراءة ألوان اللوحات الصفراء والخضراء في محفظة البيت الأهلي، لذلك لم تتم إضافة الملف لتجنب تحديث غير دقيق.\n"+styleErr.message);continue;}
+      wallet.yellowCount=wallet.yellowRows.size;wallet.greenCount=wallet.greenRows.size;
     }
     W.push(wallet);
   }
@@ -528,10 +538,10 @@ function renderWallets(){
     return `<div class="card"><h2>${esc(w.name)}</h2>
 <label class="mut">عمود اللوحة في المحفظة<select data-w="${i}" class="wpc">${sel}</select></label>
 <div>${w.data.length} صف · <span class="ok">موجود: ${w.data.length-w.nf}</span> · <span class="er">غير موجود: ${w.nf}</span></div>
-${w.isAlAhli?`<div class="mut" style="margin-top:6px">اللوحات المميزة بالأصفر: <b>${w.yellowCount||0}</b> لوحة</div>`:""}
+${w.isAlAhli?`<div class="mut" style="margin-top:6px">اللوحات الصفراء: <b>${w.yellowCount||0}</b> لوحة · اللوحات الخضراء: <b>${w.greenCount||0}</b> لوحة</div>`:""}
 ${cols}${head}${pasteList}${ow}${nameBox}</div>`;
   }).join("");
-  document.querySelectorAll(".wpc").forEach(s=>s.onchange=async()=>{const w=W[+s.dataset.w];w.pi=+s.value;if(w.isAlAhli){try{const f=[...$("walf").files].find(x=>w.name.startsWith(x.name+" ·"));if(f){const b=await openProtected(await f.arrayBuffer(),f.name);const shName=w.name.slice((f.name+" ·").length);const validRows=w.data.map((r,k)=>k);w.yellowRows=await findYellowPlateRows(b,shName,w.pi,w._sourceExcelRows||[]);w.yellowCount=w.yellowRows.size;}}catch(e){alert("تعذر إعادة فحص اللون الأصفر بعد تغيير عمود اللوحة. أعد رفع المحفظة دون تغيير العمود.");return}}analyze(w);renderWallets()});
+  document.querySelectorAll(".wpc").forEach(s=>s.onchange=async()=>{const w=W[+s.dataset.w];w.pi=+s.value;if(w.isAlAhli){try{const f=[...$("walf").files].find(x=>w.name.startsWith(x.name+" ·"));if(f){const b=await openProtected(await f.arrayBuffer(),f.name);const shName=w.name.slice((f.name+" ·").length);const validRows=w.data.map((r,k)=>k);const colored=await findColoredPlateRows(b,shName,w.pi,w._sourceExcelRows||[]);w.yellowRows=colored.yellow;w.greenRows=colored.green;w.yellowCount=w.yellowRows.size;w.greenCount=w.greenRows.size;}}catch(e){alert("تعذر إعادة فحص اللون الأصفر بعد تغيير عمود اللوحة. أعد رفع المحفظة دون تغيير العمود.");return}}analyze(w);renderWallets()});
   document.querySelectorAll(".vb").forEach(b=>b.onclick=()=>{const d=b.nextElementSibling;d.hidden=!d.hidden;b.textContent=d.hidden?"عرض اللوحات":"إخفاء اللوحات"});
   document.querySelectorAll(".del-owner-check").forEach(c=>c.onchange=()=>{const w=W[+c.dataset.w],o=w.owners[+c.dataset.j];if(!w.selectedOwners)w.selectedOwners=new Set();if(c.checked)w.selectedOwners.add(o);else w.selectedOwners.delete(o)});
   const refreshExcludeControls=(wi)=>{
@@ -660,16 +670,24 @@ $("applyBtn").onclick=async()=>{
     }
   }
   const all=[...new Set(W.flatMap(w=>w.del))],dmAll=[...new Set(W.flatMap(w=>w.dm))];
-  for(const w of W.filter(x=>x.isAlAhli&&(x.yellowCount||0)>0&&x.mode!=="del")){
-    const amount=prompt(`تم العثور على ${w.yellowCount} لوحة مميزة بالأصفر في محفظة البيت الأهلي.\nاكتب النص الذي تريد وضعه قبل نوع السيارة لكل لوحة صفراء:` , w.commission||"");
-    if(amount===null)return;
-    if(!String(amount).trim()){alert("اكتب قيمة العمولة أو ألغِ العملية. لم يتم تنفيذ أي تغيير.");return;}
-    w.commission=String(amount).trim();
+  for(const w of W.filter(x=>x.isAlAhli&&((x.yellowCount||0)>0||(x.greenCount||0)>0)&&x.mode!=="del")){
     const mapped=mapCols(w),typeDest=mapped.findIndex(j=>j===-5)+1;
-    if(typeDest<=0){alert("لم أجد عمود النوع في الشيت الأساسي، لذلك أوقفت التنفيذ حتى لا تضيع العمولة.");return;}
+    if(typeDest<=0){alert("لم أجد عمود النوع في الشيت الأساسي، لذلك أوقفت التنفيذ حتى لا تضيع قيم الألوان.");return;}
+    if((w.yellowCount||0)>0){
+      const amount=prompt(`تم العثور على ${w.yellowCount} لوحة صفراء في محفظة البيت الأهلي.\\nاكتب قيمة اللوحات الصفراء التي توضع قبل نوع السيارة:` , w.commission||"");
+      if(amount===null)return;
+      if(!String(amount).trim()){alert("اكتب قيمة اللوحات الصفراء أو ألغِ العملية. لم يتم تنفيذ أي تغيير.");return;}
+      w.commission=String(amount).trim();
+    }
+    if((w.greenCount||0)>0){
+      const amount=prompt(`تم العثور على ${w.greenCount} لوحة خضراء في محفظة البيت الأهلي.\\nاكتب قيمة اللوحات الخضراء التي توضع قبل نوع السيارة:` , w.greenValue||"");
+      if(amount===null)return;
+      if(!String(amount).trim()){alert("اكتب قيمة اللوحات الخضراء أو ألغِ العملية. لم يتم تنفيذ أي تغيير.");return;}
+      w.greenValue=String(amount).trim();
+    }
   }
   const excludedSummary=W.filter(w=>w.excludeOwnersSelected&&w.excludeOwnersSelected.length).map(w=>w.name2+": استبعاد لوحات "+w.excludeOwnersSelected.join("، ")).join("\n");
-  if(!confirm("استبدال (حذف كل الصفوف): "+(all.length?all.join("، "):"لا أحد")+"\nحذف اللوحات المطابقة فقط من الملاك المحددين: "+(dmAll.length?dmAll.join("، "):"لا أحد")+"\n"+(W.filter(w=>w.mode!=="del").map(w=>"إضافة "+w.data.length+" لوحة للمالك: "+w.name2).join("\n")||"بدون إضافة")+(excludedSummary?"\n"+excludedSummary:"")+W.filter(w=>w.isAlAhli&&w.commission).map(w=>"\nالبيت الأهلي: إضافة القيمة "+w.commission+" قبل النوع لـ "+w.yellowCount+" لوحة صفراء").join("")+"\nمتابعة؟"))return;
+  if(!confirm("استبدال (حذف كل الصفوف): "+(all.length?all.join("، "):"لا أحد")+"\nحذف اللوحات المطابقة فقط من الملاك المحددين: "+(dmAll.length?dmAll.join("، "):"لا أحد")+"\n"+(W.filter(w=>w.mode!=="del").map(w=>"إضافة "+w.data.length+" لوحة للمالك: "+w.name2).join("\n")||"بدون إضافة")+(excludedSummary?"\n"+excludedSummary:"")+W.filter(w=>w.isAlAhli&&(w.commission||w.greenValue)).map(w=>[(w.commission?"\nالبيت الأهلي: قيمة الأصفر "+w.commission+" لـ "+w.yellowCount+" لوحة صفراء":""),(w.greenValue?"\nالبيت الأهلي: قيمة الأخضر "+w.greenValue+" لـ "+w.greenCount+" لوحة خضراء":"")].join("")).join("")+"\nمتابعة؟"))return;
   $("applyBtn").disabled=true;log("جاري التنفيذ…");
   await new Promise(r=>setTimeout(r,50));
   if(!S.wb){log("جاري تجهيز الشيت الأساسي… قد يستغرق دقيقة");await new Promise(r=>setTimeout(r,30));const wb=new ExcelJS.Workbook();await wb.xlsx.load(S.bytes);S.wb=wb;S.ws=wb.getWorksheet(S.sheetName)||wb.worksheets[0]}
@@ -740,8 +758,10 @@ $("applyBtn").onclick=async()=>{
       if(ownerKeys.has(z.key)){
         let suppliedType=w.isPasted?(w.bi>=0?String(r[w.bi]==null?"":r[w.bi]).trim():""):vehicleTypeValue(w,r);
         const sourceIndex=w.data.indexOf(r);
-        if(w.isAlAhli&&w.commission&&w.yellowRows&&w.yellowRows.has(sourceIndex))suppliedType=addCommissionToType(suppliedType,w.commission);
-        if(suppliedType&&typeDest>0)(ownerRows.get(z.key)||[]).forEach(rr=>{const tc=ws.getRow(rr).getCell(typeDest);tc.value=suppliedType;if(w.isAlAhli&&w.commission&&w.yellowRows&&w.yellowRows.has(sourceIndex))markYellowTypeCell(tc)});
+        const isYellow=w.isAlAhli&&w.yellowRows&&w.yellowRows.has(sourceIndex),isGreen=w.isAlAhli&&w.greenRows&&w.greenRows.has(sourceIndex);
+        if(isYellow&&w.commission)suppliedType=addCommissionToType(suppliedType,w.commission);
+        else if(isGreen&&w.greenValue)suppliedType=addCommissionToType(suppliedType,w.greenValue);
+        if(suppliedType&&typeDest>0)(ownerRows.get(z.key)||[]).forEach(rr=>{const tc=ws.getRow(rr).getCell(typeDest);tc.value=suppliedType;if((isYellow&&w.commission)||(isGreen&&w.greenValue))markYellowTypeCell(tc)});
         const certVal=certificateValue(w,r);if(certVal)(ownerRows.get(z.key)||[]).forEach(rr=>{ws.getRow(rr).getCell(S.certDest).value=certVal});
         skippedDuplicates++;continue;
       }
@@ -750,7 +770,7 @@ $("applyBtn").onclick=async()=>{
       const vals=m.map(j=>{
         if(j===-2)return plate;if(j===-3)return w.name2;
         if(j===-4)return String(r[w.ci]==null?"":r[w.ci]).replace(/\s/g,"").toUpperCase();
-        if(j===-5){let tv=vehicleTypeValue(w,r);const sourceIndex=w.data.indexOf(r);if(w.isAlAhli&&w.commission&&w.yellowRows&&w.yellowRows.has(sourceIndex))tv=addCommissionToType(tv,w.commission);return tv;}
+        if(j===-5){let tv=vehicleTypeValue(w,r);const sourceIndex=w.data.indexOf(r);if(w.isAlAhli&&w.yellowRows&&w.yellowRows.has(sourceIndex)&&w.commission)tv=addCommissionToType(tv,w.commission);else if(w.isAlAhli&&w.greenRows&&w.greenRows.has(sourceIndex)&&w.greenValue)tv=addCommissionToType(tv,w.greenValue);return tv;}
         if(j===-6)return certificateValue(w,r);
         if(j<0)return "";
         const v=String(r[j]).trim();
@@ -758,7 +778,7 @@ $("applyBtn").onclick=async()=>{
       });
       const row=ws.addRow(vals);
       tpl.forEach((st,c)=>{row.getCell(c+1).style=st});
-      if(w.isAlAhli&&w.commission&&w.yellowRows&&w.yellowRows.has(w.data.indexOf(r))&&typeDest>0)markYellowTypeCell(row.getCell(typeDest));
+      if(w.isAlAhli&&typeDest>0&&((w.commission&&w.yellowRows&&w.yellowRows.has(w.data.indexOf(r)))||(w.greenValue&&w.greenRows&&w.greenRows.has(w.data.indexOf(r)))))markYellowTypeCell(row.getCell(typeDest));
       if(!ownerRows.has(z.key))ownerRows.set(z.key,[]);ownerRows.get(z.key).push(row.number);
       added++;
       // V28: Recent wallet selection is handled after processing each wallet, not only newly-added plates.

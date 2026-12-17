@@ -872,8 +872,22 @@ async function renameOwner(oldName){
   }catch(e){alert("تعذر تعديل الاسم: "+e.message)}
 }
 function removeOwnerRowsSafely(ws,rowNumbers){
-  const rows=[...new Set(rowNumbers)].sort((a,b)=>b-a);
-  for(const r of rows)ws.spliceRows(r,1);
+  // حذف الصفوف في مجموعات متصلة بدل استدعاء spliceRows مرة لكل صف؛
+  // هذا يقلل عمليات إعادة تحريك الصفوف واستهلاك الذاكرة مع الملاك ذوي الصفوف الكثيرة.
+  const rows=[...new Set(rowNumbers)].filter(r=>Number.isInteger(r)&&r>0).sort((a,b)=>a-b);
+  if(!rows.length)return 0;
+  const ranges=[];
+  let start=rows[0],end=rows[0];
+  for(let i=1;i<rows.length;i++){
+    if(rows[i]===end+1){end=rows[i];continue;}
+    ranges.push([start,end-start+1]);
+    start=end=rows[i];
+  }
+  ranges.push([start,end-start+1]);
+  for(let i=ranges.length-1;i>=0;i--){
+    const [from,count]=ranges[i];
+    ws.spliceRows(from,count);
+  }
   return rows.length;
 }
 async function deleteOwnerRows(owner){

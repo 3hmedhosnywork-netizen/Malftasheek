@@ -131,8 +131,8 @@ function norm(s){
   if(/^[A-Z]{2,3}$/.test(raw)&&[...raw].every(c=>LA[c]))L=[...raw].reverse().map(c=>LA[c]).join("");
   else if(/^[\u0621-\u064A\u0671]{2,3}$/.test(raw)&&[...raw].every(c=>AR_PLATE_LETTERS.has(c)))L=raw;
   let D=(s.match(/[0-9]/g)||[]).join("");
-  // أي لوحة بها ثلاثة أرقام تُستكمل بصفر على اليسار قبل المقارنة أو أي عملية.
-  if(D.length===3)D="0"+D;
+  // استكمال أي رقم لوحة من خانة إلى ثلاث خانات إلى أربع خانات بإضافة أصفار على اليسار.
+  if(D.length>=1&&D.length<=3)D=D.padStart(4,"0");
   const valid=L.length>=2&&L.length<=3&&D.length===4;
   return {L:valid?L:"",D:valid?D:"",key:valid?L+D:""};
 }

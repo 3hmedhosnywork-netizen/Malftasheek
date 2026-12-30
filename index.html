@@ -515,9 +515,10 @@ function renderWallets(){
     const vbtn=o=>`<br><button type="button" class="vb" style="width:auto;padding:6px 12px;margin:6px 0;background:transparent;color:var(--ac);border:1px solid var(--ac)">عرض اللوحات</button><div class="mut" hidden style="word-break:break-word">${[...w.found.get(o)].map(esc).join("، ")}</div>`;
     const plain=w.mode?true:false;
     const ow=w.owners.length?w.owners.map((o,j)=>{
-      const control=w.mode==="del"?`<input type="checkbox" class="del-owner-check" data-w="${i}" data-j="${j}" aria-label="حذف اللوحات من ${esc(o)}" ${w.selectedOwners&&w.selectedOwners.has(o)?"checked":""}>`:plain?"":`<select class="op" data-w="${i}" data-j="${j}" style="width:auto;flex:none;max-width:42%;font-size:.9rem"><option value="0">بدون</option><option value="r">استبدال</option><option value="d">حذف المطابق</option></select>`;
+      const control=w.mode==="del"?`<input type="checkbox" class="del-owner-check" data-w="${i}" data-j="${j}" aria-label="حذف اللوحات من ${esc(o)}" ${w.selectedOwners&&w.selectedOwners.has(o)?"checked":""}>`:plain?"":`<select class="op" data-w="${i}" data-j="${j}" style="width:auto;flex:none;max-width:42%;font-size:.9rem"><option value="0">بدون</option><option value="r">استبدال</option><option value="d">حذف المطابق</option><option value="m">دمج الاسم</option></select>`;
+      const mergeNameControl=!plain&&w.mode!=="del"?`<label class="merge-owner-label" data-w="${i}" data-j="${j}" hidden style="display:none;align-items:center;gap:4px;font-size:.82rem;margin-top:6px">الاسم المشترك<input type="text" class="merge-owner-name" data-w="${i}" data-j="${j}" placeholder="${esc((w.name2||"صاحب المحفظة")+" و "+o)}" value="${esc(w.mergeNames&&w.mergeNames[o]||"")}"></label>`:"";
       const excludeControl=!plain&&w.mode!=="del"?`<label class="exclude-owner-label" data-w="${i}" data-j="${j}" hidden style="display:none;align-items:center;gap:4px;font-size:.78rem;white-space:nowrap"><input type="checkbox" class="exclude-owner-check" data-w="${i}" data-j="${j}" ${w.excludeOwners&&w.excludeOwners.has(o)?"checked":""}>استبعاد لوحاته</label>`:"";
-      return `<div class="own"><div class="own-actions">${control}${excludeControl}</div><div class="own-info"><b>${esc(o||"(بدون اسم)")}</b>${!plain&&w.owners.length>1&&j===w.owners.length-1?' <span class="er">(الأقل تطابقاً)</span>':''}<br><span class="mut">يطابق ${w.found.get(o).size} لوحة من المحفظة · لديه ${S.byOwner.get(o).length} صف في الأساسي</span>${vbtn(o)}</div></div>`;
+      return `<div class="own"><div class="own-actions">${control}${excludeControl}</div><div class="own-info"><b>${esc(o||"(بدون اسم)")}</b>${!plain&&w.owners.length>1&&j===w.owners.length-1?' <span class="er">(الأقل تطابقاً)</span>':''}<br><span class="mut">يطابق ${w.found.get(o).size} لوحة من المحفظة · لديه ${S.byOwner.get(o).length} صف في الأساسي</span>${vbtn(o)}${mergeNameControl}</div></div>`;
     }).join(""):'<div class="mut">لم يتم العثور على أي لوحة في الأساسي</div>';
     const def=w.owners.length===1?w.owners[0]:"";
     let head,nameBox;
@@ -574,7 +575,7 @@ ${cols}${head}${pasteList}${ow}${nameBox}</div>`;
       if(w.excludeOwners)w.excludeOwners.clear();
     }
   };
-  document.querySelectorAll("select.op").forEach(c=>c.onchange=()=>refreshExcludeControls(+c.dataset.w));
+  document.querySelectorAll("select.op").forEach(c=>c.onchange=()=>{const wi=+c.dataset.w,j=+c.dataset.j;refreshExcludeControls(wi);document.querySelectorAll(`.merge-owner-label[data-w="${wi}"][data-j="${j}"]`).forEach(label=>{const show=c.value==="m";label.hidden=!show;label.style.display=show?"flex":"none";});});
   document.querySelectorAll(".exclude-owner-check").forEach(c=>c.onchange=()=>{
     const w=W[+c.dataset.w],o=w.owners[+c.dataset.j];
     if(!w.excludeOwners)w.excludeOwners=new Set();
@@ -662,14 +663,15 @@ $("applyBtn").onclick=async()=>{
   for(let i=0;i<W.length;i++){
     const nb=$("on"+i);W[i].name2=nb?nb.value.trim():"";
     if(W[i].mode!=="del"&&!W[i].name2){alert("اكتب اسم المالك للمحفظة: "+W[i].name);return}
-    W[i].del=[];W[i].dm=[];W[i].excludeOwnersSelected=[];
+    W[i].del=[];W[i].dm=[];W[i].mergeOwners=[];W[i].mergeNames={};W[i].excludeOwnersSelected=[];
     if(W[i].mode==="del")document.querySelectorAll(`input.del-owner-check[data-w="${i}"]:checked`).forEach(c=>W[i].dm.push(W[i].owners[+c.dataset.j]));
     else if(!W[i].mode){
-      document.querySelectorAll(`select.op[data-w="${i}"]`).forEach(s=>{const o=W[i].owners[+s.dataset.j];if(s.value==="r")W[i].del.push(o);else if(s.value==="d")W[i].dm.push(o)});
+      document.querySelectorAll(`select.op[data-w="${i}"]`).forEach(s=>{const o=W[i].owners[+s.dataset.j];if(s.value==="r")W[i].del.push(o);else if(s.value==="d")W[i].dm.push(o);else if(s.value==="m"){W[i].mergeOwners.push(o);const inp=document.querySelector(`.merge-owner-name[data-w="${i}"][data-j="${s.dataset.j}"]`);W[i].mergeNames[o]=inp?inp.value.trim():""}});
       document.querySelectorAll(`.exclude-owner-check[data-w="${i}"]:checked:enabled`).forEach(c=>W[i].excludeOwnersSelected.push(W[i].owners[+c.dataset.j]));
     }
   }
   const all=[...new Set(W.flatMap(w=>w.del))],dmAll=[...new Set(W.flatMap(w=>w.dm))];
+  for(const w of W){for(const owner of (w.mergeOwners||[])){if(!w.mergeNames[owner]){alert("اكتب الاسم المشترك للمالك "+owner+" مع "+w.name2);return;}}}
   for(const w of W.filter(x=>x.isAlAhli&&((x.yellowCount||0)>0||(x.greenCount||0)>0)&&x.mode!=="del")){
     const mapped=mapCols(w),typeDest=mapped.findIndex(j=>j===-5)+1;
     if(typeDest<=0){alert("لم أجد عمود النوع في الشيت الأساسي، لذلك أوقفت التنفيذ حتى لا تضيع قيم الألوان.");return;}
@@ -687,7 +689,8 @@ $("applyBtn").onclick=async()=>{
     }
   }
   const excludedSummary=W.filter(w=>w.excludeOwnersSelected&&w.excludeOwnersSelected.length).map(w=>w.name2+": استبعاد لوحات "+w.excludeOwnersSelected.join("، ")).join("\n");
-  if(!confirm("استبدال (حذف كل الصفوف): "+(all.length?all.join("، "):"لا أحد")+"\nحذف اللوحات المطابقة فقط من الملاك المحددين: "+(dmAll.length?dmAll.join("، "):"لا أحد")+"\n"+(W.filter(w=>w.mode!=="del").map(w=>"إضافة "+w.data.length+" لوحة للمالك: "+w.name2).join("\n")||"بدون إضافة")+(excludedSummary?"\n"+excludedSummary:"")+W.filter(w=>w.isAlAhli&&(w.commission||w.greenValue)).map(w=>[(w.commission?"\nالبيت الأهلي: قيمة الأصفر "+w.commission+" لـ "+w.yellowCount+" لوحة صفراء":""),(w.greenValue?"\nالبيت الأهلي: قيمة الأخضر "+w.greenValue+" لـ "+w.greenCount+" لوحة خضراء":"")].join("")).join("")+"\nمتابعة؟"))return;
+  const mergeSummary=W.filter(w=>w.mergeOwners&&w.mergeOwners.length).map(w=>w.mergeOwners.map(o=>"دمج "+w.name2+" مع "+o+" باسم: "+w.mergeNames[o]).join("\n")).join("\n");
+  if(!confirm("دمج الأسماء:\n"+(mergeSummary||"لا يوجد") + "\n\nاستبدال (حذف كل الصفوف): "+(all.length?all.join("، "):"لا أحد")+"\nحذف اللوحات المطابقة فقط من الملاك المحددين: "+(dmAll.length?dmAll.join("، "):"لا أحد")+"\n"+(W.filter(w=>w.mode!=="del").map(w=>"إضافة "+w.data.length+" لوحة للمالك: "+w.name2).join("\n")||"بدون إضافة")+(excludedSummary?"\n"+excludedSummary:"")+W.filter(w=>w.isAlAhli&&(w.commission||w.greenValue)).map(w=>[(w.commission?"\nالبيت الأهلي: قيمة الأصفر "+w.commission+" لـ "+w.yellowCount+" لوحة صفراء":""),(w.greenValue?"\nالبيت الأهلي: قيمة الأخضر "+w.greenValue+" لـ "+w.greenCount+" لوحة خضراء":"")].join("")).join("")+"\nمتابعة؟"))return;
   $("applyBtn").disabled=true;log("جاري التنفيذ…");
   await new Promise(r=>setTimeout(r,50));
   if(!S.wb){log("جاري تجهيز الشيت الأساسي… قد يستغرق دقيقة");await new Promise(r=>setTimeout(r,30));const wb=new ExcelJS.Workbook();await wb.xlsx.load(S.bytes);S.wb=wb;S.ws=wb.getWorksheet(S.sheetName)||wb.worksheets[0]}
@@ -726,6 +729,17 @@ $("applyBtn").onclick=async()=>{
     }
     S._verify=[...before].map(([o,n])=>o+": كان "+n+" صف ← اتمسح كله");
   }
+  // دمج أسماء الملاك على اللوحات المتطابقة فقط؛ الصفوف غير المتطابقة تبقى باسم مالكها الأصلي.
+  for(const w of W){
+    for(const owner of (w.mergeOwners||[])){
+      const keys=w.found.get(owner),combined=w.mergeNames[owner];
+      if(!keys||!combined)continue;
+      for(let r=S.h+1;r<=ws.rowCount;r++){
+        const row=ws.getRow(r);
+        if(ctext(row.getCell(S.oc))===owner&&keys.has(norm(ctext(row.getCell(S.pc))).key))row.getCell(S.oc).value=combined;
+      }
+    }
+  }
   const RU=new Map();
   let fixed=0;
   for(let r=S.h+1;r<=ws.rowCount;r++){
@@ -755,7 +769,11 @@ $("applyBtn").onclick=async()=>{
     for(const r of w.data){
       const z=norm(r[w.pi]);if(!z.key)continue;
       if(excludedKeys.has(z.key)){skippedDuplicates++;continue}
-      if(ownerKeys.has(z.key)){
+      const mergeOwnerForPlate=(w.mergeOwners||[]).find(owner=>w.found.get(owner)?.has(z.key));
+      const rowOwnerForPlate=mergeOwnerForPlate?(w.mergeNames[mergeOwnerForPlate]||w.name2):w.name2;
+      const targetKeys=rowOwnerForPlate===w.name2?ownerKeys:(existingByOwner.get(rowOwnerForPlate)||new Set());
+      if(rowOwnerForPlate!==w.name2)existingByOwner.set(rowOwnerForPlate,targetKeys);
+      if(targetKeys.has(z.key)){
         let suppliedType=w.isPasted?(w.bi>=0?String(r[w.bi]==null?"":r[w.bi]).trim():""):vehicleTypeValue(w,r);
         const sourceIndex=w.data.indexOf(r);
         const isYellow=w.isAlAhli&&w.yellowRows&&w.yellowRows.has(sourceIndex),isGreen=w.isAlAhli&&w.greenRows&&w.greenRows.has(sourceIndex);
@@ -765,10 +783,11 @@ $("applyBtn").onclick=async()=>{
         const certVal=certificateValue(w,r);if(certVal)(ownerRows.get(z.key)||[]).forEach(rr=>{ws.getRow(rr).getCell(S.certDest).value=certVal});
         skippedDuplicates++;continue;
       }
-      ownerKeys.add(z.key);
+      targetKeys.add(z.key);
       const plate=z.L+z.D;
+      const rowOwner=rowOwnerForPlate;
       const vals=m.map(j=>{
-        if(j===-2)return plate;if(j===-3)return w.name2;
+        if(j===-2)return plate;if(j===-3)return rowOwner;
         if(j===-4)return String(r[w.ci]==null?"":r[w.ci]).replace(/\s/g,"").toUpperCase();
         if(j===-5){let tv=vehicleTypeValue(w,r);const sourceIndex=w.data.indexOf(r);if(w.isAlAhli&&w.yellowRows&&w.yellowRows.has(sourceIndex)&&w.commission)tv=addCommissionToType(tv,w.commission);else if(w.isAlAhli&&w.greenRows&&w.greenRows.has(sourceIndex)&&w.greenValue)tv=addCommissionToType(tv,w.greenValue);return tv;}
         if(j===-6)return certificateValue(w,r);
@@ -780,6 +799,7 @@ $("applyBtn").onclick=async()=>{
       tpl.forEach((st,c)=>{row.getCell(c+1).style=st});
       if(w.isAlAhli&&typeDest>0&&((w.commission&&w.yellowRows&&w.yellowRows.has(w.data.indexOf(r)))||(w.greenValue&&w.greenRows&&w.greenRows.has(w.data.indexOf(r)))))markYellowTypeCell(row.getCell(typeDest));
       if(!ownerRows.has(z.key))ownerRows.set(z.key,[]);ownerRows.get(z.key).push(row.number);
+      if(rowOwner!==w.name2){if(!existingRowsByOwnerKey.has(rowOwner))existingRowsByOwnerKey.set(rowOwner,new Map());const mergedRows=existingRowsByOwnerKey.get(rowOwner);if(!mergedRows.has(z.key))mergedRows.set(z.key,[]);mergedRows.get(z.key).push(row.number);}
       added++;
       // V28: Recent wallet selection is handled after processing each wallet, not only newly-added plates.
     }
@@ -815,6 +835,22 @@ $("applyBtn").onclick=async()=>{
   // The function existed in prior builds but was not invoked after wallet processing.
   try{designSheet(S.wb)}catch(e){console.error("تعذر تحديث ورقة التشييك",e)}
 
+  // V48: توسيع عمود البنك/المالك تلقائياً حتى تظهر أسماء الملاك المدمجة كاملة عند التصدير.
+  try{
+    const exportWs=S.wb.getWorksheet(S.sheetName)||S.wb.worksheets[0];
+    if(exportWs&&S.oc){
+      let longest=0;
+      for(let r=S.h+1;r<=exportWs.rowCount;r++){
+        const v=exportWs.getRow(r).getCell(S.oc).value;
+        const value=v==null?"":String(v&&typeof v==="object"?(v.text||v.result||""):v);
+        longest=Math.max(longest,[...value].length);
+      }
+      const bankCol=exportWs.getColumn(S.oc);
+      const currentWidth=Number(bankCol.width)||12;
+      // Keep the existing width when already sufficient; otherwise expand moderately, capped for readability.
+      bankCol.width=Math.max(currentWidth,Math.min(42,Math.max(18,longest+3)));
+    }
+  }catch(widthErr){console.warn("تعذر ضبط عرض عمود البنك تلقائياً",widthErr)}
   try{
     S.out=new Uint8Array(await S.wb.xlsx.writeBuffer());S.bytes=S.out;S.fileName="النسخة المحدثة بعد التنفيذ";
     log("تم. حُذف "+rs.length+" صف، وأُضيف "+added+" صف، وتم تخطي "+skippedDuplicates+" لوحة مكررة عند نفس المالك.\n"+(S._verify||[]).join("\n")+(S._fixed?"\nتصحيح "+S._fixed+" لوحة إنجليزي إلى حروف عربي في الأساسي":"")+"\nراجع الملف قبل الاعتماد، خصوصاً الأعمدة التي بها معادلات.");
